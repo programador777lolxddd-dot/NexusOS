@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'build.sh'
+      - 'nexus_gui.c'
       - '.github/workflows/build.yml'
   pull_request:
     paths:
       - 'build.sh'
+      - 'nexus_gui.c'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -29,7 +31,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: nexusos-work/dist
-          key: nexusos-ubuntu24-x86_64-${{ hashFiles('build.sh', '.github/workflows/build.yml') }}
+          key: nexusos-ubuntu24-x86_64-${{ hashFiles('build.sh', 'nexus_gui.c', '.github/workflows/build.yml') }}
 
       - name: Install build dependencies
         if: steps.boot-cache.outputs.cache-hit != 'true'
@@ -50,10 +52,56 @@ jobs:
           test -s nexusos-work/dist/initramfs.cpio.gz
           ls -lh nexusos-work/dist/
 
+      - name: Install QEMU and GRUB
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 grub-pc-bin grub-common xorriso mtools parted e2fsprogs
+      - name: Verify boot in QEMU
+        run: |
+          timeout 90 qemu-system-x86_64 -m 1024 -accel tcg -kernel nexusos-work/dist/bzImage -initrd nexusos-work/dist/initramfs.cpio.gz -append 'console=ttyS0 pci=nocrs loglevel=7' -display none -serial stdio -monitor none -no-reboot > boot.log 2>&1 || true
+          cat boot.log
+          grep -q NEXUS_BOOT_READY boot.log
+      - name: Package ISO
+        run: |
+          mkdir -p tree/boot/grub
+          cp nexusos-work/dist/{bzImage,initramfs.cpio.gz} tree/boot/
+          cat > tree/boot/grub/grub.cfg <<'EOF'
+          set timeout=3
+          menuentry "NexusOS 0.3-dev Desktop" {
+            linux /boot/bzImage console=tty0 console=ttyS0 vga=0x317 NEXUS_UI=1 pci=nocrs loglevel=7
+            initrd /boot/initramfs.cpio.gz
+          }
+          menuentry "NexusOS Console" {
+            linux /boot/bzImage console=tty0 console=ttyS0 pci=nocrs loglevel=7
+            initrd /boot/initramfs.cpio.gz
+          }
+          EOF
+          grub-mkrescue -d /usr/lib/grub/i386-pc -o NexusOS-0.3-dev.iso tree
+          truncate -s 128M NexusOS-0.3-dev.img
+          parted -s NexusOS-0.3-dev.img mklabel msdos mkpart primary ext2 1MiB 100% set 1 boot on
+          loop=$(sudo losetup --find --show --partscan NexusOS-0.3-dev.img)
+          mkdir -p disk
+          trap 'sudo umount disk 2>/dev/null || true; sudo losetup -d "$loop"' EXIT
+          sudo mkfs.ext2 -F "${loop}p1"
+          sudo mount "${loop}p1" disk
+          sudo cp -r tree/boot disk/
+          sudo grub-install --target=i386-pc --boot-directory="$PWD/disk/boot" "$loop"
+          sudo umount disk
+      - name: Upload boot images
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexusOS-0.3-dev-images
+          path: |
+            NexusOS-0.3-dev.iso
+            NexusOS-0.3-dev.img
+      - name: Upload boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexusOS-0.3-dev-boot-log
+          path: boot.log
       - name: Upload NexusOS boot files
         uses: actions/upload-artifact@v4
         with:
-          name: NexusOS-0.3-alpha-Kestrel-x86_64
+          name: NexusOS-0.3-dev-x86_64
           path: nexusos-work/dist/
           if-no-files-found: error
           retention-days: 30
