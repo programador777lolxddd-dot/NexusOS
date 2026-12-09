@@ -1,0 +1,42 @@
+name: QEMU ISO smoke test
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/qemu-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download published ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download v0.3-alpha --pattern '*.iso'
+      - name: Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
+      - name: Boot original ISO and inspect VGA console
+        run: |
+          qemu-system-x86_64 -m 512 -accel tcg -cdrom NexusOS-0.3-alpha.iso -boot d -display none -serial file:serial.log -monitor unix:qemu.sock,server,nowait -no-reboot -daemonize -pidfile qemu.pid
+          trap 'kill "$(cat qemu.pid)" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import socket,time
+          s=socket.socket(socket.AF_UNIX)
+          s.connect("qemu.sock")
+          s.settimeout(2)
+          time.sleep(90)
+          s.sendall(b'screendump boot.ppm\n')
+          time.sleep(2)
+          PY
+          cat serial.log
+          test -s boot.ppm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-boot-evidence
+          path: |
+            boot.ppm
+            serial.log
