@@ -1,0 +1,24 @@
+name: Publish NexusOS 0.3-dev
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-dev.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexusOS-0.3-dev-images
+          run-id: 48381196717
+          github-token: ${{ github.token }}
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create v0.3-dev NexusOS-0.3-dev.iso NexusOS-0.3-dev.img --target 310278044aafaab07c128d6712f7a4a6ab8983c3 --prerelease --title "NexusOS 0.3-dev" --notes "Linux 6.12.6 and native framebuffer desktop. Direct kernel boot passed QEMU smoke test; ISO, IMG and graphical desktop boot are not yet independently verified."
