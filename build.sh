@@ -2,10 +2,11 @@
 set -Eeuo pipefail
 
 OS_NAME="NexusOS"
-OS_VERSION="0.3-alpha"
+OS_VERSION="0.3-dev"
 OS_CODENAME="Kestrel"
-KERNEL_VERSION="6.6.63"
+KERNEL_VERSION="6.12.6"
 BUSYBOX_VERSION="1.36.1"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKDIR="${WORKDIR:-$PWD/nexusos-work}"
 ROOTFS="$WORKDIR/rootfs"
 SRC="$WORKDIR/src"
@@ -54,9 +55,12 @@ make defconfig
 ./scripts/config --enable FB --enable FB_VESA --enable FRAMEBUFFER_CONSOLE
 ./scripts/config --enable DRM --enable DRM_BOCHS
 ./scripts/config --enable INPUT_EVDEV --enable INPUT_KEYBOARD --enable INPUT_MOUSE
+./scripts/config --enable PCI --enable PCI_MSI --enable PCIEPORTBUS --enable PCI_MMCONFIG --enable X86_IO_APIC --enable ACPI --enable TMPFS --enable PROC_FS --enable SYSFS --enable INPUT_MOUSEDEV --enable MOUSE_PS2 --enable DRM_FBDEV_EMULATION --enable DEVTMPFS
 make olddefconfig
 make -j"$JOBS" bzImage
 cp arch/x86/boot/bzImage "$OUT/bzImage"
+
+gcc -static -O2 -Wall -Wextra "$PROJECT_DIR/nexus_gui.c" -o "$ROOTFS/bin/nexus-gui"
 
 cat > "$ROOTFS/etc/os-release" <<EOF
 NAME="$OS_NAME"
@@ -87,7 +91,11 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev || mount -t tmpfs tmpfs /dev
 hostname -F /etc/hostname
 cat /etc/motd
-exec setsid cttyhack /bin/sh
+if grep -qw NEXUS_UI=1 /proc/cmdline; then
+  /bin/nexus-gui &
+fi
+echo NEXUS_BOOT_READY
+while true; do setsid cttyhack /bin/sh; sleep 1; done
 EOF
 chmod +x "$ROOTFS/init"
 
@@ -95,4 +103,4 @@ log "Packing initramfs"
 (cd "$ROOTFS" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9) > "$OUT/initramfs.cpio.gz"
 cp "$ROOTFS/etc/os-release" "$OUT/os-release"
 log "Done: $OUT"
-log "QEMU test: qemu-system-x86_64 -kernel $OUT/bzImage -initrd $OUT/initramfs.cpio.gz -append 'console=ttyS0' -m 512M -nographic"
+log "QEMU test: qemu-system-x86_64 -kernel $OUT/bzImage -initrd $OUT/initramfs.cpio.gz -append 'console=ttyS0 pci=nocrs loglevel=7' -m 1024M -nographic"
