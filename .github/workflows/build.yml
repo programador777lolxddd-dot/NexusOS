@@ -3,7 +3,13 @@ name: Build NexusOS
 on:
   push:
     branches: [main]
+    paths:
+      - 'build.sh'
+      - '.github/workflows/build.yml'
   pull_request:
+    paths:
+      - 'build.sh'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,13 +24,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cache compiled boot files
+        id: boot-cache
+        uses: actions/cache@v4
+        with:
+          path: nexusos-work/dist
+          key: nexusos-ubuntu24-x86_64-${{ hashFiles('build.sh', '.github/workflows/build.yml') }}
+
       - name: Install build dependencies
+        if: steps.boot-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
             wget xz-utils bzip2 cpio gzip qemu-system-x86 perl
 
       - name: Build NexusOS
+        if: steps.boot-cache.outputs.cache-hit != 'true'
         run: |
           bash -n build.sh
           JOBS=2 bash build.sh
