@@ -20,23 +20,41 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
       - name: Boot original ISO and inspect VGA console
         run: |
-          qemu-system-x86_64 -m 512 -accel tcg -cdrom NexusOS-0.3-alpha.iso -boot d -display none -serial file:serial.log -monitor unix:qemu.sock,server,nowait -no-reboot -daemonize -pidfile qemu.pid
-          trap 'kill "$(cat qemu.pid)" 2>/dev/null || true' EXIT
+          qemu-system-x86_64 -m 512 -accel tcg -cdrom NexusOS-0.3-alpha.iso -boot d -display none -serial file:serial.log -qmp unix:qemu.sock,server=on,wait=off -no-reboot -no-shutdown >qemu.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
           python3 - <<'PY'
-          import socket,time
+          import socket,time,json,os
+          for _ in range(100):
+              if os.path.exists("qemu.sock"): break
+              time.sleep(.1)
           s=socket.socket(socket.AF_UNIX)
           s.connect("qemu.sock")
-          s.settimeout(2)
-          time.sleep(90)
-          s.sendall(b'screendump boot.ppm\n')
-          time.sleep(2)
+          s.settimeout(15)
+          f=s.makefile("rb")
+          print(f.readline().decode())
+          def cmd(name,args=None):
+              req={"execute":name}
+              if args: req["arguments"]=args
+              s.sendall((json.dumps(req)+"\n").encode())
+              while True:
+                  r=json.loads(f.readline())
+                  print(r,flush=True)
+                  if "error" in r: raise RuntimeError(r)
+                  if "return" in r: return r["return"]
+          cmd("qmp_capabilities")
+          for delay in (15,30,45):
+              time.sleep(delay)
+              cmd("query-status")
+              cmd("screendump",{"filename":os.path.abspath("boot-%s.ppm"%delay)})
           PY
-          cat serial.log
-          test -s boot.ppm
+          cat serial.log qemu.log
+          test -s boot-45.ppm
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: qemu-boot-evidence
           path: |
-            boot.ppm
+            boot-*.ppm
+            qemu.log
             serial.log
