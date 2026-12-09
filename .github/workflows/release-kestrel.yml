@@ -1,0 +1,28 @@
+name: Publish Kestrel prerelease
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-kestrel.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexusOS-0.3-alpha-Kestrel-x86_64
+          run-id: 48370428954
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test -s dist/bzImage
+          test -s dist/initramfs.cpio.gz
+          (cd dist && zip ../NexusOS-0.3-alpha-Kestrel-x86_64.zip *)
+          gh release create v0.3-alpha NexusOS-0.3-alpha-Kestrel-x86_64.zip --target 0dbce62500d050cda4e0f99fc75a88aec38c0469 --prerelease --title "NexusOS 0.3-alpha — Kestrel" --notes "First successful cloud build. Linux 6.6.63 and BusyBox 1.36.1. Minimal console edition for QEMU; not an ISO. NexusGUI is not included yet. Boot has not been verified."
