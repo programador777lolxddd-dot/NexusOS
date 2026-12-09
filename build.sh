@@ -37,6 +37,8 @@ download "https://busybox.net/downloads/busybox-$BUSYBOX_VERSION.tar.bz2" "busyb
 cd "busybox-$BUSYBOX_VERSION"
 make distclean
 make defconfig
+# BusyBox 1.36.1 tc uses CBQ definitions removed from newer Linux UAPI headers.
+sed -i 's/^CONFIG_TC=y$/# CONFIG_TC is not set/' .config
 sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
 make -j"$JOBS"
 make CONFIG_PREFIX="$ROOTFS" install
